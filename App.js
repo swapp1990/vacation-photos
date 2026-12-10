@@ -882,7 +882,8 @@ export default function App() {
           <TouchableOpacity style={styles.button} onPress={openSettings}>
             <Text style={styles.buttonText}>Open Settings</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.secondaryButton} onPress={() => requestPermissions(null)}>
+          {/* Re-run the startup flow: re-checks permissions, then loads photos (cache or fresh) */}
+          <TouchableOpacity style={styles.secondaryButton} onPress={() => initializeApp()}>
             <Text style={styles.secondaryButtonText}>Try Again</Text>
           </TouchableOpacity>
         </SafeAreaView>
