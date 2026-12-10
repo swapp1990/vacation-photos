@@ -227,7 +227,7 @@ export default function ReelModal({ visible, onClose, cluster }) {
           </TouchableOpacity>
         </View>
         <TouchableOpacity
-          style={[styles.secondaryButton, busy && styles.buttonDisabled]}
+          style={[styles.secondaryButton, styles.fullWidthButton, busy && styles.buttonDisabled]}
           onPress={() => start(variant + 1)}
           disabled={busy}
           activeOpacity={0.8}

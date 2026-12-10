@@ -104,6 +104,11 @@ export default StyleSheet.create({
     color: colors.text.primary,
     marginLeft: spacing.sm,
   },
+  // For a secondaryButton on its own line in the actions column: flex: 1 there
+  // squashes it to almost no height and clips the label, so size it to content.
+  fullWidthButton: {
+    flex: 0,
+  },
   buttonDisabled: {
     opacity: 0.5,
   },
