@@ -8,9 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		03BAB4D06A34FF9622AA9774 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D2E24CFCE2307A530A32AA /* ExpoModulesProvider.swift */; };
+		047F00668FA4480DB85AA49D /* ReelRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487C83080724486D8C588BE8 /* ReelRenderer.swift */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		17010219CBA910F0D015F800 /* libPods-VacationPhotos.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0F09648C14D7E300AD572F6B /* libPods-VacationPhotos.a */; };
 		20B397D03E7446D6801B995D /* AppGroupStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 044FB459540F4054A699C131 /* AppGroupStorage.swift */; };
+		2FB13E8F57D6425A82463E59 /* ReelRendererBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 7930CFBD778240FEB4DDC423 /* ReelRendererBridge.m */; };
 		30D0281049DF422C6AF4CB86 /* SharedVacationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E33881A626AE9D9FC15BFC /* SharedVacationViewModel.swift */; };
 		34CD2B866475A80474160699 /* VacationPhotosClip.app in Embed App Clips */ = {isa = PBXBuildFile; fileRef = B0E7DB972F1B913000472158 /* VacationPhotosClip.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
@@ -31,8 +33,6 @@
 		D63849C99AA29B253E4BA692 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FB3A220FEC7A62FD67F0BF3 /* ContentView.swift */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		FA1A337A65E5B5D00EA50006 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1855BE131E615DA8493E2F73 /* Models.swift */; };
-		047F00668FA4480DB85AA49D /* ReelRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487C83080724486D8C588BE8 /* ReelRenderer.swift */; };
-		2FB13E8F57D6425A82463E59 /* ReelRendererBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 7930CFBD778240FEB4DDC423 /* ReelRendererBridge.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -87,12 +87,14 @@
 		4454B893725F48C0ADBD753B /* VacationPhotosClip.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; path = VacationPhotosClip.entitlements; sourceTree = "<group>"; };
 		45E33881A626AE9D9FC15BFC /* SharedVacationViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedVacationViewModel.swift; sourceTree = "<group>"; };
 		47AA3F4D694EEE2694C83D5C /* libPods-VacationPhotosClip.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-VacationPhotosClip.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		487C83080724486D8C588BE8 /* ReelRenderer.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = ReelRenderer.swift; path = VacationPhotos/ReelRenderer.swift; sourceTree = "<group>"; };
 		4B6C52C1059047E1B5350464 /* CloudKitBridge.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = CloudKitBridge.m; path = VacationPhotos/CloudKitBridge.m; sourceTree = "<group>"; };
 		4BC43038E5AA6DB86A5106C4 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = VacationPhotos/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4F5305143E8BC5604D204D22 /* Pods-VacationPhotos.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-VacationPhotos.debug.xcconfig"; path = "Target Support Files/Pods-VacationPhotos/Pods-VacationPhotos.debug.xcconfig"; sourceTree = "<group>"; };
 		50D5F276A6C191242A850A55 /* Pods-VacationPhotosClip.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-VacationPhotosClip.debug.xcconfig"; path = "Target Support Files/Pods-VacationPhotosClip/Pods-VacationPhotosClip.debug.xcconfig"; sourceTree = "<group>"; };
 		550D3C66F68D6FE457E629BF /* VacationPhotosClip.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = VacationPhotosClip.entitlements; sourceTree = "<group>"; };
 		5FB3A220FEC7A62FD67F0BF3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		7930CFBD778240FEB4DDC423 /* ReelRendererBridge.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = ReelRendererBridge.m; path = VacationPhotos/ReelRendererBridge.m; sourceTree = "<group>"; };
 		7E50C70F328047C792619E09 /* AppGroupStorageBridge.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = AppGroupStorageBridge.m; path = VacationPhotos/AppGroupStorageBridge.m; sourceTree = "<group>"; };
 		9165F1320182B3CD75997399 /* Pods-VacationPhotosClip.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-VacationPhotosClip.release.xcconfig"; path = "Target Support Files/Pods-VacationPhotosClip/Pods-VacationPhotosClip.release.xcconfig"; sourceTree = "<group>"; };
 		96C2C33997BCB7713946C40C /* VacationPhotosClipApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VacationPhotosClipApp.swift; sourceTree = "<group>"; };
@@ -115,8 +117,6 @@
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = VacationPhotos/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* VacationPhotos-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "VacationPhotos-Bridging-Header.h"; path = "VacationPhotos/VacationPhotos-Bridging-Header.h"; sourceTree = "<group>"; };
 		F27673D263DE4A49A5B27EF1 /* AppClipAppDelegate.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; path = AppClipAppDelegate.m; sourceTree = "<group>"; };
-		487C83080724486D8C588BE8 /* ReelRenderer.swift */ = {isa = PBXFileReference; name = "ReelRenderer.swift"; path = "VacationPhotos/ReelRenderer.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
-		7930CFBD778240FEB4DDC423 /* ReelRendererBridge.m */ = {isa = PBXFileReference; name = "ReelRendererBridge.m"; path = "VacationPhotos/ReelRendererBridge.m"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
