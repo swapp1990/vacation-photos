@@ -37,6 +37,7 @@ import {
 import SharedVacationViewer from './src/components/SharedVacationViewer';
 import SharedVacationsCard from './src/components/SharedVacationsCard';
 import SharedVacationsList from './src/components/SharedVacationsList';
+import ReelModal from './src/components/ReelModal';
 
 import styles, { imageSize } from './src/styles/appStyles';
 import { colors } from './src/styles/theme';
@@ -242,6 +243,7 @@ export default function App() {
   const [showSharedVacationsList, setShowSharedVacationsList] = useState(false);
   const [showDetailShareModal, setShowDetailShareModal] = useState(false);
   const [showDetailLocationModal, setShowDetailLocationModal] = useState(false);
+  const [showReelModal, setShowReelModal] = useState(false);
 
   // Location editing UI state
   const [editingDayPhotos, setEditingDayPhotos] = useState(null);
@@ -1063,6 +1065,14 @@ export default function App() {
                     <Ionicons name="arrow-redo" size={16} color={colors.primary} />
                     <Text style={[styles.tripActionButtonText, { color: colors.primary }]}>Share</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.tripActionButton}
+                    onPress={() => setShowReelModal(true)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="film-outline" size={16} color={colors.primary} />
+                    <Text style={[styles.tripActionButtonText, { color: colors.primary }]}>Reel</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             </Animated.View>
@@ -1226,6 +1236,13 @@ export default function App() {
             onClose={() => setShowDetailShareModal(false)}
             cluster={selectedCluster}
             onShareComplete={loadUploadedVacations}
+          />
+
+          {/* Auto-made reel for this trip */}
+          <ReelModal
+            visible={showReelModal}
+            onClose={() => setShowReelModal(false)}
+            cluster={selectedCluster}
           />
 
           {/* Location Edit Modal for detail view */}

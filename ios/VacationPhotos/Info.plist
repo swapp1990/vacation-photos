@@ -46,6 +46,7 @@
 	<array>
 		<string>whatsapp</string>
 		<string>sms</string>
+		<string>instagram</string>
 	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>

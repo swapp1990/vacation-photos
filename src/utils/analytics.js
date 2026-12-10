@@ -146,4 +146,8 @@ export const Events = {
   SESSION_START: 'vp_session_start',
   RATING_PROMPT_ELIGIBLE: 'vp_rating_prompt_eligible',
   RATING_PROMPT_SKIPPED: 'vp_rating_prompt_skipped',
+  REEL_CREATED: 'vp_reel_created',
+  REEL_FAILED: 'vp_reel_failed',
+  REEL_SAVED: 'vp_reel_saved',
+  REEL_SHARED: 'vp_reel_shared',
 };

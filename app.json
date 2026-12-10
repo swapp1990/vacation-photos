@@ -39,7 +39,8 @@
         "ITSAppUsesNonExemptEncryption": false,
         "LSApplicationQueriesSchemes": [
           "whatsapp",
-          "sms"
+          "sms",
+          "instagram"
         ]
       }
     },
@@ -55,7 +56,9 @@
     },
     "plugins": [
       "./plugins/withCloudKit",
-      "./plugins/withAppClip"
+      "./plugins/withAppClip",
+      "./plugins/withReelRenderer",
+      "expo-video"
     ],
     "extra": {
       "eas": {

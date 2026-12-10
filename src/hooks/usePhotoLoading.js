@@ -234,6 +234,7 @@ export function usePhotoLoading() {
             noLocationCount++;
             vacationPhotos.push({
               ...asset,
+              isFavorite: !!info.isFavorite,
               location: null,
               distanceFromHome: null,
             });
@@ -254,6 +255,7 @@ export function usePhotoLoading() {
 
           vacationPhotos.push({
             ...asset,
+            isFavorite: !!info.isFavorite,
             location: info.location,
             distanceFromHome,
           });
