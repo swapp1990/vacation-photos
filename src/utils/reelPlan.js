@@ -51,13 +51,13 @@ const STILL = { fromScale: 1, toScale: 1, fromX: 0.5, fromY: 0.5, toX: 0.5, toY:
 // Largest zoom motionFor() uses; photo prep keeps enough pixels for it.
 export const MAX_ZOOM = 1.12;
 
-function isScreenshot(photo) {
+export function isScreenshot(photo) {
   return Array.isArray(photo.mediaSubtypes) && photo.mediaSubtypes.includes('screenshot');
 }
 
 // The middle photo of a group, or of its favorites if it has any.
 // `variant` moves the pick along, so "make it again" picks other shots.
-function pickOne(photos, variant = 0) {
+export function pickOne(photos, variant = 0) {
   const favorites = photos.filter((p) => p.isFavorite);
   const pool = favorites.length > 0 ? favorites : photos;
   return pool[(Math.floor(pool.length / 2) + variant) % pool.length];
@@ -198,8 +198,8 @@ export function motionFor(index, width, height) {
 /**
  * Build the render plan for ReelRenderer.
  * `shots`: prepared shots in reel order. Photos: { uri, width, height }
- * (kind 'photo' or none). Clips: { kind: 'video', uri, width, height,
- * clipStartMs, clipDurationMs }.
+ * (kind 'photo' or none), optionally with a set lengthMs. Clips: { kind:
+ * 'video', uri, width, height, clipStartMs, clipDurationMs }.
  * Each slide's durationMs includes the crossfade into the next slide, so
  * the next slide starts `transitionMs` before this one ends. A clip plays its
  * whole cut, and the crossfade comes out of the end of the cut.
@@ -219,6 +219,9 @@ export function buildReelPlan(shots, options = {}) {
     let shownMs;
     if (isClip) {
       shownMs = Math.max(o.minClipShownMs, shot.clipDurationMs - overlapMs);
+    } else if (Number.isFinite(shot.lengthMs)) {
+      // A set length (from the AI editor) includes the crossfade out
+      shownMs = Math.max(o.minClipShownMs, shot.lengthMs - overlapMs);
     } else {
       shownMs = index === 0 ? o.titleSlideMs : o.slideMs;
       if (index === last && o.outroText) shownMs += o.lastSlideExtraMs;

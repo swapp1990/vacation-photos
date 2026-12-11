@@ -150,4 +150,7 @@ export const Events = {
   REEL_FAILED: 'vp_reel_failed',
   REEL_SAVED: 'vp_reel_saved',
   REEL_SHARED: 'vp_reel_shared',
+  REEL_AI_CHOICE: 'vp_reel_ai_choice',
+  REEL_AI_EDITED: 'vp_reel_ai_edited',
+  REEL_AI_FAILED: 'vp_reel_ai_failed',
 };

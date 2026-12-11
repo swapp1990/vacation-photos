@@ -12,9 +12,9 @@ import {
 const { ReelRenderer } = NativeModules;
 
 const PREP_BATCH_SIZE = 3;
-const PREP_TIMEOUT_MS = 20000;
+export const PREP_TIMEOUT_MS = 20000;
 // A clip may have to come down from iCloud first
-const CLIP_PREP_TIMEOUT_MS = 90000;
+export const CLIP_PREP_TIMEOUT_MS = 90000;
 const JPEG_QUALITY = 0.9;
 
 // The renderer is native code: it only exists in builds made after it was added.
@@ -22,7 +22,7 @@ export function isReelRendererAvailable() {
   return Platform.OS === 'ios' && !!ReelRenderer?.render;
 }
 
-function withTimeout(promise, ms) {
+export function withTimeout(promise, ms) {
   return Promise.race([
     promise,
     new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out')), ms)),
@@ -30,7 +30,7 @@ function withTimeout(promise, ms) {
 }
 
 // Get a full-quality local copy of the photo, upright, shrunk to what the reel needs.
-async function preparePhoto(photo) {
+export async function preparePhoto(photo) {
   const info = await MediaLibrary.getAssetInfoAsync(photo.id);
   const source = info.localUri || info.uri;
   if (!source) throw new Error('No local file');
@@ -48,7 +48,7 @@ async function preparePhoto(photo) {
 }
 
 // The clip's file on the phone, downloaded from iCloud first if needed.
-async function prepareClip(video) {
+export async function prepareClip(video) {
   const info = await MediaLibrary.getAssetInfoAsync(video.id);
   if (!info.localUri) throw new Error('No local file');
   return {

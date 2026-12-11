@@ -319,7 +319,7 @@ describe('buildReelPlan with clips', () => {
   const photoShot = { uri: 'file:///a.jpg', width: 1500, height: 2000 };
 
   test('a clip plays its whole cut, and the crossfade comes out of its end', () => {
-    const plan = buildReelPlan([clipShot('a', 4000, 3000), photoShot, clipShot('b', 0, 2000)], { title: 'Salt Lake' });
+    const plan = buildReelPlan([clipShot('a', 4000, 3000), photoShot, clipShot('b', 0, 2000)], { title: 'Lisbon' });
     const [first, second, third] = plan.slides;
     assert.equal(first.kind, 'video');
     assert.equal(first.clipStartMs, 4000);
@@ -337,7 +337,7 @@ describe('buildReelPlan with clips', () => {
   });
 
   test('the title stays up past a short first clip but is gone before the outro', () => {
-    const plan = buildReelPlan([clipShot('a', 0, 2000), clipShot('b', 0, 3000)], { title: 'Burney' });
+    const plan = buildReelPlan([clipShot('a', 0, 2000), clipShot('b', 0, 3000)], { title: 'Kyoto' });
     assert.ok(plan.title.endMs > plan.slides[1].startMs, 'title ends with the first clip');
     assert.ok(plan.title.endMs <= plan.outro.startMs, 'title overlaps the outro');
     assert.ok(plan.title.endMs - plan.title.startMs >= 2000, 'title too short to read');

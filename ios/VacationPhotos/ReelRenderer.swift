@@ -45,6 +45,171 @@ class ReelRenderer: NSObject {
       }
     }
   }
+
+  /// Small JPEG frames from a clip at the given times, for the AI editor,
+  /// with how bright each frame is and how much the picture changes in the
+  /// next quarter second, plus the clip's loudness for each second.
+  /// options: { timesMs: [Number], maxSize: Number, quality: Number }
+  @objc(sampleClip:options:resolver:rejecter:)
+  func sampleClip(_ uri: String,
+                  options: NSDictionary,
+                  resolver resolve: @escaping RCTPromiseResolveBlock,
+                  rejecter reject: @escaping RCTPromiseRejectBlock) {
+    sampleQueue.async {
+      do {
+        let times = (options["timesMs"] as? [NSNumber])?.map { $0.doubleValue } ?? []
+        let result = try ClipSampler.sample(
+          url: fileURL(from: uri),
+          timesMs: times,
+          maxSize: CGFloat(number(options, "maxSize") ?? 384),
+          quality: CGFloat(number(options, "quality") ?? 0.6)
+        )
+        resolve(result)
+      } catch {
+        reject("clip_sample_failed", error.localizedDescription, error)
+      }
+    }
+  }
+
+  private let sampleQueue = DispatchQueue(label: "com.swapp1990.vacationphotos.clipsampler", qos: .userInitiated)
+}
+
+// MARK: - Sampling for the AI editor
+
+enum ClipSampler {
+  // Gap between the two frames compared to measure motion
+  static let motionGapMs: Double = 250
+
+  static func sample(url: URL, timesMs: [Double], maxSize: CGFloat, quality: CGFloat) throws -> [String: Any] {
+    let asset = AVURLAsset(url: url)
+    guard !asset.tracks(withMediaType: .video).isEmpty else {
+      throw ReelError.videoLoad(url.lastPathComponent)
+    }
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: maxSize, height: maxSize)
+    let tolerance = CMTime(value: 1, timescale: 30)
+    generator.requestedTimeToleranceBefore = tolerance
+    generator.requestedTimeToleranceAfter = tolerance
+
+    let durationMs = asset.duration.seconds * 1000
+    let lastMs = max(0, durationMs - 50)
+    func image(atMs ms: Double) throws -> CGImage {
+      return try generator.copyCGImage(at: CMTime(seconds: ms / 1000, preferredTimescale: 600), actualTime: nil)
+    }
+
+    var frames: [[String: Any]] = []
+    for requested in timesMs {
+      let at = min(max(0, requested), lastMs)
+      let picture = try image(atMs: at)
+      guard let jpeg = UIImage(cgImage: picture).jpegData(compressionQuality: quality) else {
+        throw ReelError.videoLoad(url.lastPathComponent)
+      }
+      let thumb = GrayThumb(picture)
+      var frame: [String: Any] = [
+        "timeMs": Int(at.rounded()),
+        "width": picture.width,
+        "height": picture.height,
+        "base64": jpeg.base64EncodedString(),
+        "brightness": rounded(thumb.mean),
+      ]
+      let nextAt = min(at + motionGapMs, lastMs)
+      if nextAt > at, let next = try? image(atMs: nextAt) {
+        frame["motion"] = rounded(thumb.difference(GrayThumb(next)))
+      }
+      frames.append(frame)
+    }
+
+    return [
+      "durationMs": Int(durationMs.rounded()),
+      "frames": frames,
+      "loudnessDb": loudnessPerSecond(asset),
+    ]
+  }
+
+  /// Loudness of each second of the clip's sound, in dB below full scale
+  /// (-90 is silence). Empty when the clip has no sound.
+  static func loudnessPerSecond(_ asset: AVAsset) -> [Double] {
+    guard let track = asset.tracks(withMediaType: .audio).first,
+          let reader = try? AVAssetReader(asset: asset) else {
+      return []
+    }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+      AVFormatIDKey: kAudioFormatLinearPCM,
+      AVLinearPCMBitDepthKey: 32,
+      AVLinearPCMIsFloatKey: true,
+      AVLinearPCMIsBigEndianKey: false,
+      AVLinearPCMIsNonInterleaved: false,
+    ])
+    guard reader.canAdd(output) else { return [] }
+    reader.add(output)
+    guard reader.startReading() else { return [] }
+
+    var sums: [Double] = []
+    var counts: [Int] = []
+    while let buffer = output.copyNextSampleBuffer() {
+      guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+      var length = 0
+      var pointer: UnsafeMutablePointer<Int8>?
+      guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &length,
+                                        totalLengthOut: nil, dataPointerOut: &pointer) == kCMBlockBufferNoErr,
+            let bytes = pointer else { continue }
+      let count = length / MemoryLayout<Float>.size
+      var sum: Double = 0
+      bytes.withMemoryRebound(to: Float.self, capacity: count) { samples in
+        for i in 0..<count {
+          let value = Double(samples[i])
+          sum += value * value
+        }
+      }
+      let second = max(0, Int(CMSampleBufferGetPresentationTimeStamp(buffer).seconds))
+      while sums.count <= second {
+        sums.append(0)
+        counts.append(0)
+      }
+      sums[second] += sum
+      counts[second] += count
+    }
+    return zip(sums, counts).map { sum, count in
+      guard count > 0 else { return -90 }
+      return (max(-90, 10 * log10(sum / Double(count) + 1e-12)) * 10).rounded() / 10
+    }
+  }
+
+  private static func rounded(_ value: Double) -> Double {
+    return (value * 1000).rounded() / 1000
+  }
+}
+
+/// A 32x32 grayscale copy of a frame, to measure brightness and change.
+struct GrayThumb {
+  static let side = 32
+  let pixels: [UInt8]
+
+  init(_ image: CGImage) {
+    var buffer = [UInt8](repeating: 0, count: GrayThumb.side * GrayThumb.side)
+    buffer.withUnsafeMutableBytes { raw in
+      guard let context = CGContext(
+        data: raw.baseAddress, width: GrayThumb.side, height: GrayThumb.side,
+        bitsPerComponent: 8, bytesPerRow: GrayThumb.side,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+      ) else { return }
+      context.interpolationQuality = .medium
+      context.draw(image, in: CGRect(x: 0, y: 0, width: GrayThumb.side, height: GrayThumb.side))
+    }
+    pixels = buffer
+  }
+
+  /// 0 (black) to 1 (white)
+  var mean: Double {
+    return Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count) / 255
+  }
+
+  /// 0 (same picture) to 1
+  func difference(_ other: GrayThumb) -> Double {
+    let total = zip(pixels, other.pixels).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+    return Double(total) / Double(pixels.count) / 255
+  }
 }
 
 // MARK: - Plan

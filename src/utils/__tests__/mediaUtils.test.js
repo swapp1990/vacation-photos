@@ -87,7 +87,7 @@ describe('mergeMedia', () => {
 });
 
 describe('toTripItem', () => {
-  const HOME = { latitude: 40.7608, longitude: -111.891 }; // Salt Lake City
+  const HOME = { latitude: 33.4484, longitude: -112.074 }; // Phoenix
   const asset = { id: 'v', mediaType: 'video', duration: 18.1, creationTime: T0 };
 
   test('far from home: kept, with place, distance and video fields', () => {
@@ -96,11 +96,11 @@ describe('toTripItem', () => {
     assert.equal(item.duration, 18.1);
     assert.equal(item.isFavorite, true);
     assert.deepEqual(item.location, YOSEMITE);
-    assert.ok(item.distanceFromHome > 700 && item.distanceFromHome < 760, `got ${item.distanceFromHome}`);
+    assert.ok(item.distanceFromHome > 800 && item.distanceFromHome < 860, `got ${item.distanceFromHome}`);
   });
 
   test('near home: left out', () => {
-    const nearHome = { latitude: 40.7668, longitude: -111.9059 };
+    const nearHome = { latitude: 33.4544, longitude: -112.0891 };
     assert.equal(toTripItem(asset, { location: nearHome }, HOME), null);
   });
 
