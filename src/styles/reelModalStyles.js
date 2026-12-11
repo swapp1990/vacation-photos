@@ -58,6 +58,17 @@ export default StyleSheet.create({
     width: PREVIEW_WIDTH,
     height: PREVIEW_HEIGHT,
   },
+  soundButton: {
+    position: 'absolute',
+    right: spacing.sm,
+    bottom: spacing.sm,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
   meta: {
     ...typography.caption,
     color: colors.text.secondary,

@@ -1,7 +1,8 @@
 /**
- * Reel planning: which photos go into an auto-made reel, and how long and how
- * each one moves. Pure functions with no Expo imports, so they run under
- * `node --test`. The native ReelRenderer (iOS) draws whatever plan this returns.
+ * Reel planning: which photos and video clips go into an auto-made reel, and
+ * how long and how each shot moves. Pure functions with no Expo imports, so
+ * they run under `node --test`. The native ReelRenderer (iOS) draws whatever
+ * plan this returns.
  *
  * Motion values are relative: `scale` 1 means the photo just covers the
  * 9:16 frame, and `x`/`y` (0-1) say which part of the photo is in view
@@ -15,8 +16,11 @@ export const REEL_DEFAULTS = {
   height: 1920,
   fps: 30,
   bitRate: 10_000_000,
+  // Most shots in one reel, photos and clip cuts together
   maxPhotos: 12,
+  // A reel needs at least this many shots, or minClips video shots
   minPhotos: 3,
+  minClips: 2,
   // Photos taken this close together count as one burst; one of them is kept.
   burstGapMs: 4000,
   titleSlideMs: 3000,
@@ -26,7 +30,23 @@ export const REEL_DEFAULTS = {
   textFadeMs: 350,
   outroMs: 1600,
   outroText: 'Made with Vacation Photos',
+  // Video clips. Short ones are used whole. Longer ones give one cut per
+  // clipCutEveryMs of footage (up to maxCutsPerClip), each clipCutMs long,
+  // spread over the clip but away from its often shaky first and last tenth.
+  minClipMs: 1000,
+  wholeClipMaxMs: 4500,
+  clipCutMs: 3000,
+  clipCutEveryMs: 7000,
+  maxCutsPerClip: 3,
+  // A clip is on screen at least this long, even if the cut is shorter
+  minClipShownMs: 800,
 };
+
+export const NOT_ENOUGH_SHOTS_MESSAGE =
+  `A reel needs at least ${REEL_DEFAULTS.minPhotos} photos or ${REEL_DEFAULTS.minClips} video clips.`;
+
+// Video clips are not panned or zoomed; they just fill the frame.
+const STILL = { fromScale: 1, toScale: 1, fromX: 0.5, fromY: 0.5, toX: 0.5, toY: 0.5 };
 
 // Largest zoom motionFor() uses; photo prep keeps enough pixels for it.
 export const MAX_ZOOM = 1.12;
@@ -43,42 +63,108 @@ function pickOne(photos, variant = 0) {
   return pool[(Math.floor(pool.length / 2) + variant) % pool.length];
 }
 
-/**
- * Choose the photos for a trip's reel, in time order.
- * Drops videos and screenshots, keeps one photo per burst, then spreads the picks evenly
- * over the trip. Favorites win within a burst and within each stretch.
- * A different `variant` (0, 1, 2...) picks different photos where it can.
- */
-export function selectReelPhotos(photos, options = {}) {
-  const maxPhotos = options.maxPhotos ?? REEL_DEFAULTS.maxPhotos;
-  const burstGapMs = options.burstGapMs ?? REEL_DEFAULTS.burstGapMs;
-  const variant = options.variant ?? 0;
+const clipMs = (video) => Math.floor((Number(video.duration) || 0) * 1000);
 
-  const usable = (photos || [])
-    // The renderer draws still images only, so trip videos stay out for now.
-    .filter((p) => p && p.id && !isVideo(p) && !isScreenshot(p) && Number.isFinite(p.creationTime))
+/**
+ * How many cuts a clip of this length gives, before the reel's shot limit.
+ */
+export function clipCutCount(durationMs, options = {}) {
+  const o = { ...REEL_DEFAULTS, ...options };
+  if (durationMs <= o.wholeClipMaxMs) return 1;
+  return Math.max(1, Math.min(o.maxCutsPerClip, Math.floor(durationMs / o.clipCutEveryMs)));
+}
+
+/**
+ * Where to cut a clip: `count` cuts, [{ clipStartMs, clipDurationMs }], in
+ * clip order, each inside the clip. A short clip is used whole. Another
+ * `variant` takes the cuts from other parts of the clip.
+ */
+export function clipCuts(durationMs, count = 1, variant = 0, options = {}) {
+  const o = { ...REEL_DEFAULTS, ...options };
+  if (durationMs <= o.wholeClipMaxMs) {
+    return [{ clipStartMs: 0, clipDurationMs: Math.max(0, Math.floor(durationMs)) }];
+  }
+  const from = durationMs * 0.1;
+  const stretchMs = (durationMs * 0.8) / count;
+  const cutMs = Math.min(o.clipCutMs, stretchMs);
+  const position = [0.5, 0.2, 0.8][variant % 3];
+  return Array.from({ length: count }, (_, i) => ({
+    clipStartMs: Math.round(from + i * stretchMs + (stretchMs - cutMs) * position),
+    clipDurationMs: Math.floor(cutMs),
+  }));
+}
+
+/**
+ * Choose the shots for a trip's reel, in time order:
+ * [{ kind: 'photo', item }] and [{ kind: 'video', item, clipStartMs, clipDurationMs }].
+ * Drops screenshots and very short clips, keeps one photo per burst, then
+ * spreads the picks evenly over the trip. Favorites win within a burst and
+ * within each stretch. Long clips give several cuts while the reel stays
+ * within maxPhotos shots. A different `variant` (0, 1, 2...) picks different
+ * photos and other parts of clips where it can.
+ */
+export function selectReelShots(items, options = {}) {
+  const o = { ...REEL_DEFAULTS, ...options };
+  const variant = o.variant ?? 0;
+
+  const usable = (items || [])
+    .filter((p) => p && p.id && !isScreenshot(p) && Number.isFinite(p.creationTime))
+    .filter((p) => !isVideo(p) || clipMs(p) >= o.minClipMs)
     .sort((a, b) => a.creationTime - b.creationTime);
 
-  const bursts = [];
-  for (const photo of usable) {
-    const burst = bursts[bursts.length - 1];
-    if (burst && photo.creationTime - burst[burst.length - 1].creationTime <= burstGapMs) {
-      burst.push(photo);
+  // Photos taken close together form a burst; each video stands alone
+  const groups = [];
+  for (const item of usable) {
+    const group = groups[groups.length - 1];
+    const last = group && group[group.length - 1];
+    if (last && !isVideo(item) && !isVideo(last)
+      && item.creationTime - last.creationTime <= o.burstGapMs) {
+      group.push(item);
     } else {
-      bursts.push([photo]);
+      groups.push([item]);
     }
   }
-  const candidates = bursts.map((burst) => pickOne(burst, variant));
+  const candidates = groups.map((group) => pickOne(group, variant));
 
-  if (candidates.length <= maxPhotos) return candidates;
-
-  const picks = [];
-  for (let i = 0; i < maxPhotos; i++) {
-    const start = Math.floor((i * candidates.length) / maxPhotos);
-    const end = Math.floor(((i + 1) * candidates.length) / maxPhotos);
-    picks.push(pickOne(candidates.slice(start, end), variant));
+  let picks = candidates;
+  if (candidates.length > o.maxPhotos) {
+    picks = [];
+    for (let i = 0; i < o.maxPhotos; i++) {
+      const start = Math.floor((i * candidates.length) / o.maxPhotos);
+      const end = Math.floor(((i + 1) * candidates.length) / o.maxPhotos);
+      picks.push(pickOne(candidates.slice(start, end), variant));
+    }
   }
-  return picks;
+
+  // Fewer cuts from the clips with the most until the reel fits
+  const counts = picks.map((item) => (isVideo(item) ? clipCutCount(clipMs(item), o) : 1));
+  let total = counts.reduce((sum, count) => sum + count, 0);
+  while (total > o.maxPhotos) {
+    const most = counts.indexOf(Math.max(...counts));
+    if (counts[most] <= 1) break;
+    counts[most] -= 1;
+    total -= 1;
+  }
+
+  const shots = [];
+  picks.forEach((item, i) => {
+    if (!isVideo(item)) {
+      shots.push({ kind: 'photo', item });
+      return;
+    }
+    for (const cut of clipCuts(clipMs(item), counts[i], variant, o)) {
+      shots.push({ kind: 'video', item, ...cut });
+    }
+  });
+  return shots;
+}
+
+// Enough to make a reel: minPhotos shots, or minClips video shots.
+export function hasEnoughShots(shots, options = {}) {
+  const o = { ...REEL_DEFAULTS, ...options };
+  const list = shots || [];
+  const clips = list.filter((shot) => shot.kind === 'video').length;
+  return list.length >= o.minPhotos || clips >= o.minClips;
 }
 
 /**
@@ -111,39 +197,57 @@ export function motionFor(index, width, height) {
 
 /**
  * Build the render plan for ReelRenderer.
- * `images`: prepared photos, [{ uri, width, height }], in reel order.
+ * `shots`: prepared shots in reel order. Photos: { uri, width, height }
+ * (kind 'photo' or none). Clips: { kind: 'video', uri, width, height,
+ * clipStartMs, clipDurationMs }.
  * Each slide's durationMs includes the crossfade into the next slide, so
- * the next slide starts `transitionMs` before this one ends.
+ * the next slide starts `transitionMs` before this one ends. A clip plays its
+ * whole cut, and the crossfade comes out of the end of the cut.
  */
-export function buildReelPlan(images, options = {}) {
+export function buildReelPlan(shots, options = {}) {
   const o = { ...REEL_DEFAULTS, ...options };
-  if (!images || images.length === 0) {
+  if (!shots || shots.length === 0) {
     throw new Error('A reel needs at least one photo');
   }
 
-  const last = images.length - 1;
+  const last = shots.length - 1;
   let startMs = 0;
-  const slides = images.map((image, index) => {
-    let shownMs = index === 0 ? o.titleSlideMs : o.slideMs;
-    if (index === last && o.outroText) shownMs += o.lastSlideExtraMs;
+  const shown = [];
+  const slides = shots.map((shot, index) => {
+    const isClip = shot.kind === 'video';
+    const overlapMs = index < last ? o.transitionMs : 0;
+    let shownMs;
+    if (isClip) {
+      shownMs = Math.max(o.minClipShownMs, shot.clipDurationMs - overlapMs);
+    } else {
+      shownMs = index === 0 ? o.titleSlideMs : o.slideMs;
+      if (index === last && o.outroText) shownMs += o.lastSlideExtraMs;
+    }
     const slide = {
-      uri: image.uri,
+      kind: isClip ? 'video' : 'photo',
+      uri: shot.uri,
       startMs,
-      durationMs: shownMs + (index < last ? o.transitionMs : 0),
-      motion: motionFor(index + (o.variant || 0), image.width, image.height),
+      durationMs: shownMs + overlapMs,
+      motion: isClip ? { ...STILL } : motionFor(index + (o.variant || 0), shot.width, shot.height),
     };
+    if (isClip) slide.clipStartMs = shot.clipStartMs;
+    shown.push(shownMs);
     startMs += shownMs;
     return slide;
   });
   const durationMs = startMs;
 
+  // The title stays up for titleSlideMs, past a short first clip if need be,
+  // but is gone before the outro starts.
+  const outroStartMs = o.outroText ? Math.max(0, durationMs - o.outroMs) : durationMs;
+  const titleEndMs = Math.min(o.titleSlideMs, Math.max(shown[0], outroStartMs));
   const title = o.title
     ? {
         text: o.title,
         subtitle: o.subtitle || '',
         size: 'large',
         startMs: 250,
-        endMs: o.titleSlideMs,
+        endMs: titleEndMs,
         fadeMs: o.textFadeMs,
       }
     : null;
@@ -154,7 +258,7 @@ export function buildReelPlan(images, options = {}) {
         text: o.outroText,
         subtitle: '',
         size: 'small',
-        startMs: Math.max(0, durationMs - o.outroMs),
+        startMs: outroStartMs,
         endMs: durationMs + o.textFadeMs,
         fadeMs: o.textFadeMs,
       }

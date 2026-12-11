@@ -4,10 +4,12 @@ import CoreImage
 import ImageIO
 import UIKit
 
-/// Renders a vertical slideshow video (a "reel") from photos on disk.
+/// Renders a vertical video (a "reel") from photos and video clips on disk.
 /// The plan comes from src/utils/reelPlan.js: frame size, fps, and for each
-/// slide a file URI, start time, duration and pan/zoom motion, plus optional
-/// title and outro text. Output: an H.264 .mp4 in the temporary directory.
+/// slide a file URI, start time, duration and pan/zoom motion (and for a clip,
+/// where in the video to start), plus optional title and outro text.
+/// Clips keep their own sound, faded at the cuts. Output: an H.264 .mp4 (with
+/// AAC sound when a clip had some) in the temporary directory.
 @objc(ReelRenderer)
 class ReelRenderer: NSObject {
 
@@ -25,14 +27,18 @@ class ReelRenderer: NSObject {
       do {
         let spec = try ReelSpec(plan: plan)
         let started = Date()
-        let url = try ReelWriter(spec: spec).write()
-        let result: [String: Any] = [
-          "uri": url.absoluteString,
+        let output = try ReelWriter(spec: spec).write()
+        var result: [String: Any] = [
+          "uri": output.url.absoluteString,
+          "sound": output.sound,
           "durationMs": spec.durationMs,
           "width": spec.width,
           "height": spec.height,
           "renderMs": Int(Date().timeIntervalSince(started) * 1000),
         ]
+        if let soundError = output.soundError {
+          result["soundError"] = soundError
+        }
         resolve(result)
       } catch {
         reject("reel_render_failed", error.localizedDescription, error)
@@ -46,13 +52,17 @@ class ReelRenderer: NSObject {
 enum ReelError: LocalizedError {
   case invalidPlan(String)
   case imageLoad(String)
+  case videoLoad(String)
   case writer(String)
+  case sound(String)
 
   var errorDescription: String? {
     switch self {
     case .invalidPlan(let detail): return "Invalid reel plan: \(detail)"
     case .imageLoad(let name): return "Could not load photo \(name)"
+    case .videoLoad(let name): return "Could not read video \(name)"
     case .writer(let detail): return "Video writer failed: \(detail)"
+    case .sound(let detail): return "Could not add clip sound: \(detail)"
     }
   }
 }
@@ -71,6 +81,9 @@ struct ReelSlide {
   let startMs: Double
   let durationMs: Double
   let motion: ReelMotion
+  /// A video clip, played from clipStartMs, rather than a photo
+  let isVideo: Bool
+  let clipStartMs: Double
 }
 
 struct ReelText {
@@ -142,7 +155,9 @@ struct ReelSpec {
           fromY: value("fromY", 0.5),
           toX: value("toX", 0.5),
           toY: value("toY", 0.5)
-        )
+        ),
+        isVideo: (raw["kind"] as? String) == "video",
+        clipStartMs: max(0, number(raw, "clipStartMs") ?? 0)
       )
     }
 
@@ -168,12 +183,21 @@ struct ReelSpec {
 
 // MARK: - Writer
 
+struct ReelOutput {
+  let url: URL
+  /// "kept": clips brought their sound; "none": nothing to keep;
+  /// "failed": sound couldn't be added, so the reel is silent (see soundError)
+  let sound: String
+  let soundError: String?
+}
+
 final class ReelWriter {
   private let spec: ReelSpec
   private let bounds: CGRect
   private let ciContext: CIContext
   private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
   private var imageCache: [Int: CIImage] = [:]
+  private var clipReaders: [Int: ClipReader] = [:]
   private var titleImage: CIImage?
   private var outroImage: CIImage?
 
@@ -183,7 +207,7 @@ final class ReelWriter {
     self.ciContext = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
   }
 
-  func write() throws -> URL {
+  func write() throws -> ReelOutput {
     let outputURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("reel-\(UUID().uuidString).mp4")
 
@@ -267,7 +291,20 @@ final class ReelWriter {
     guard writer.status == .completed else {
       throw ReelError.writer(writer.error?.localizedDescription ?? "finishWriting failed")
     }
-    return outputURL
+    clipReaders.removeAll()
+
+    guard spec.slides.contains(where: { $0.isVideo }) else {
+      return ReelOutput(url: outputURL, sound: "none", soundError: nil)
+    }
+    do {
+      guard let withSound = try ClipSound.add(to: outputURL, spec: spec) else {
+        return ReelOutput(url: outputURL, sound: "none", soundError: nil)
+      }
+      try? FileManager.default.removeItem(at: outputURL)
+      return ReelOutput(url: withSound, sound: "kept", soundError: nil)
+    } catch {
+      return ReelOutput(url: outputURL, sound: "failed", soundError: error.localizedDescription)
+    }
   }
 
   // Slides are drawn in order, so during a crossfade the next slide fades in
@@ -279,11 +316,12 @@ final class ReelWriter {
       let localMs = timeMs - slide.startMs
       if localMs >= slide.durationMs {
         imageCache[index] = nil
+        clipReaders[index] = nil
         continue
       }
       if localMs < 0 { continue }
 
-      let source = try image(at: index)
+      let source = slide.isVideo ? try clipFrame(at: index, localMs: localMs) : try image(at: index)
       let progress = CGFloat(localMs / slide.durationMs)
       var layer = kenBurns(source, motion: slide.motion, progress: progress)
       if index > 0 && localMs < spec.transitionMs {
@@ -307,6 +345,21 @@ final class ReelWriter {
     let alpha = CGFloat(min(1, max(0, min(fadeIn, fadeOut))))
     guard alpha > 0 else { return frame }
     return withAlpha(image, alpha).composited(over: frame)
+  }
+
+  private func clipFrame(at index: Int, localMs: Double) throws -> CIImage {
+    let slide = spec.slides[index]
+    let reader: ClipReader
+    if let open = clipReaders[index] {
+      reader = open
+    } else {
+      reader = try ClipReader(url: slide.url, startMs: slide.clipStartMs, durationMs: slide.durationMs)
+      clipReaders[index] = reader
+    }
+    guard let frame = reader.frame(atMs: slide.clipStartMs + localMs) else {
+      throw ReelError.videoLoad(slide.url.lastPathComponent)
+    }
+    return frame
   }
 
   private func image(at index: Int) throws -> CIImage {
@@ -361,6 +414,197 @@ final class ReelWriter {
     return image.applyingFilter("CIColorMatrix", parameters: [
       "inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha),
     ])
+  }
+}
+
+// MARK: - Clips
+
+/// Reads one clip's frames in order, for a stretch of the video. Asked for a
+/// time, it returns the last frame shown at or before it; past the end of the
+/// video it keeps returning the last frame.
+final class ClipReader {
+  private let reader: AVAssetReader
+  private let output: AVAssetReaderTrackOutput
+  private let orientation: CGImagePropertyOrientation
+  private var current: CMSampleBuffer?
+  private var pending: CMSampleBuffer?
+  private var finished = false
+
+  init(url: URL, startMs: Double, durationMs: Double) throws {
+    let asset = AVURLAsset(url: url)
+    guard let track = asset.tracks(withMediaType: .video).first else {
+      throw ReelError.videoLoad(url.lastPathComponent)
+    }
+    reader = try AVAssetReader(asset: asset)
+    reader.timeRange = CMTimeRange(
+      start: CMTime(seconds: startMs / 1000, preferredTimescale: 600),
+      duration: CMTime(seconds: (durationMs + 200) / 1000, preferredTimescale: 600)
+    )
+    output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    ])
+    output.alwaysCopiesSampleData = false
+    guard reader.canAdd(output) else {
+      throw ReelError.videoLoad(url.lastPathComponent)
+    }
+    reader.add(output)
+    guard reader.startReading() else {
+      throw ReelError.videoLoad(url.lastPathComponent)
+    }
+    orientation = ClipReader.orientation(of: track.preferredTransform)
+  }
+
+  deinit {
+    reader.cancelReading()
+  }
+
+  /// `ms` is a time in the whole video, not in the stretch being read.
+  func frame(atMs ms: Double) -> CIImage? {
+    let target = ms / 1000
+    while !finished {
+      if pending == nil {
+        guard let next = output.copyNextSampleBuffer() else {
+          finished = true
+          break
+        }
+        if CMSampleBufferGetImageBuffer(next) == nil { continue }
+        pending = next
+      }
+      let time = CMSampleBufferGetPresentationTimeStamp(pending!).seconds
+      if current != nil && time > target + 0.0005 { break }
+      current = pending
+      pending = nil
+      if time > target { break }
+    }
+    guard let sample = current, let buffer = CMSampleBufferGetImageBuffer(sample) else {
+      return nil
+    }
+    var image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
+    let origin = image.extent.origin
+    image = image.transformed(by: CGAffineTransform(translationX: -origin.x, y: -origin.y))
+    return image
+  }
+
+  // Phones store most videos sideways with a rotation to apply on playback.
+  private static func orientation(of t: CGAffineTransform) -> CGImagePropertyOrientation {
+    if t.a == 0 && t.b == 1 && t.c == -1 && t.d == 0 { return .right }
+    if t.a == 0 && t.b == -1 && t.c == 1 && t.d == 0 { return .left }
+    if t.a == -1 && t.b == 0 && t.c == 0 && t.d == -1 { return .down }
+    return .up
+  }
+}
+
+/// Lays each clip's own sound under its shot and adds it to the silent video.
+/// Sound fades in and out over the crossfades, so cuts don't click. Clips
+/// alternate between two sound tracks, so during a crossfade one clip fades
+/// out while the next fades in.
+enum ClipSound {
+  private static let edgeFadeInMs = 80.0
+  private static let endFadeOutMs = 400.0
+
+  /// The video with sound, or nil when no clip has any.
+  static func add(to videoURL: URL, spec: ReelSpec) throws -> URL? {
+    let composition = AVMutableComposition()
+    var tracks: [AVMutableCompositionTrack] = []
+    var mixes: [AVMutableAudioMixInputParameters] = []
+    var firstSoundMs: Double?
+    var placed = 0
+
+    for slide in spec.slides where slide.isVideo {
+      let asset = AVURLAsset(url: slide.url)
+      guard let source = asset.tracks(withMediaType: .audio).first else { continue }
+      let lengthMs = min(slide.durationMs, asset.duration.seconds * 1000 - slide.clipStartMs)
+      guard lengthMs > 50 else { continue }
+
+      if tracks.count < 2 {
+        guard let track = composition.addMutableTrack(
+          withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+          throw ReelError.sound("could not add a sound track")
+        }
+        tracks.append(track)
+        mixes.append(AVMutableAudioMixInputParameters(track: track))
+      }
+      let lane = placed % 2
+      try tracks[lane].insertTimeRange(
+        CMTimeRange(start: time(slide.clipStartMs), duration: time(lengthMs)),
+        of: source,
+        at: time(slide.startMs)
+      )
+
+      let endMs = slide.startMs + lengthMs
+      let fadeInMs = min(slide.startMs <= 0 ? edgeFadeInMs : spec.transitionMs, lengthMs / 2)
+      let fadeOutMs = min(endMs >= spec.durationMs - 1 ? endFadeOutMs : spec.transitionMs, lengthMs / 2)
+      mixes[lane].setVolumeRamp(
+        fromStartVolume: 0, toEndVolume: 1,
+        timeRange: CMTimeRange(start: time(slide.startMs), duration: time(fadeInMs)))
+      mixes[lane].setVolumeRamp(
+        fromStartVolume: 1, toEndVolume: 0,
+        timeRange: CMTimeRange(start: time(endMs - fadeOutMs), duration: time(fadeOutMs)))
+
+      firstSoundMs = firstSoundMs ?? slide.startMs
+      placed += 1
+    }
+    guard let soundStartMs = firstSoundMs else { return nil }
+
+    let directory = FileManager.default.temporaryDirectory
+    let soundURL = directory.appendingPathComponent("reel-sound-\(UUID().uuidString).m4a")
+    let outputURL = directory.appendingPathComponent("reel-\(UUID().uuidString).mp4")
+    defer { try? FileManager.default.removeItem(at: soundURL) }
+
+    // Mix the clips' sound down to one track
+    let mix = AVMutableAudioMix()
+    mix.inputParameters = mixes
+    guard let soundExport = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
+      throw ReelError.sound("no sound exporter")
+    }
+    soundExport.outputURL = soundURL
+    soundExport.outputFileType = .m4a
+    soundExport.audioMix = mix
+    let soundEnd = CMTimeMinimum(composition.duration, time(spec.durationMs))
+    soundExport.timeRange = CMTimeRange(start: time(soundStartMs), end: soundEnd)
+    try run(soundExport)
+
+    // Put it under the video, without re-encoding the video
+    let video = AVURLAsset(url: videoURL)
+    let sound = AVURLAsset(url: soundURL)
+    let final = AVMutableComposition()
+    guard let videoSource = video.tracks(withMediaType: .video).first,
+          let soundSource = sound.tracks(withMediaType: .audio).first,
+          let videoTrack = final.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+          let soundTrack = final.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+      throw ReelError.sound("could not combine video and sound")
+    }
+    try videoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: video.duration), of: videoSource, at: .zero)
+    let soundAt = time(soundStartMs)
+    let soundLength = CMTimeMinimum(sound.duration, CMTimeSubtract(video.duration, soundAt))
+    if soundLength > .zero {
+      try soundTrack.insertTimeRange(CMTimeRange(start: .zero, duration: soundLength), of: soundSource, at: soundAt)
+    }
+    guard let muxExport = AVAssetExportSession(asset: final, presetName: AVAssetExportPresetPassthrough) else {
+      throw ReelError.sound("no exporter")
+    }
+    muxExport.outputURL = outputURL
+    muxExport.outputFileType = .mp4
+    do {
+      try run(muxExport)
+    } catch {
+      try? FileManager.default.removeItem(at: outputURL)
+      throw error
+    }
+    return outputURL
+  }
+
+  private static func time(_ ms: Double) -> CMTime {
+    return CMTime(seconds: max(0, ms) / 1000, preferredTimescale: 48_000)
+  }
+
+  private static func run(_ export: AVAssetExportSession) throws {
+    let done = DispatchSemaphore(value: 0)
+    export.exportAsynchronously { done.signal() }
+    done.wait()
+    guard export.status == .completed else {
+      throw ReelError.sound(export.error?.localizedDescription ?? "export ended with status \(export.status.rawValue)")
+    }
   }
 }
 

@@ -3,17 +3,28 @@ const assert = require('node:assert/strict');
 const {
   REEL_DEFAULTS,
   MAX_ZOOM,
-  selectReelPhotos,
+  selectReelShots,
+  hasEnoughShots,
+  clipCuts,
+  clipCutCount,
   prepWidthFor,
   motionFor,
   buildReelPlan,
 } = require('../reelPlan.js');
+
+// Photo-only selection, as the photo tests below expect
+function selectReelPhotos(photos, options) {
+  return selectReelShots(photos, options).map((shot) => shot.item);
+}
 
 const T0 = 1_780_000_000_000;
 const MIN = 60_000;
 
 function photo(id, minutes, extra = {}) {
   return { id, creationTime: T0 + minutes * MIN, width: 3024, height: 4032, ...extra };
+}
+function video(id, minutes, seconds, extra = {}) {
+  return { id, creationTime: T0 + minutes * MIN, width: 1080, height: 1920, mediaType: 'video', duration: seconds, ...extra };
 }
 
 describe('selectReelPhotos', () => {
@@ -218,5 +229,117 @@ describe('buildReelPlan', () => {
     assert.equal(plan.height, 1920);
     assert.equal(plan.fps, 30);
     assert.ok(plan.bitRate > 0);
+  });
+});
+
+describe('clip cuts', () => {
+  test('a short clip is used whole', () => {
+    assert.equal(clipCutCount(3000), 1);
+    assert.deepEqual(clipCuts(2000), [{ clipStartMs: 0, clipDurationMs: 2000 }]);
+  });
+
+  test('a long clip gives one cut per 7 s of footage, at most 3', () => {
+    assert.equal(clipCutCount(18_100), 2);
+    assert.equal(clipCutCount(24_300), 3);
+    assert.equal(clipCutCount(120_000), 3);
+  });
+
+  test('cuts lie inside the clip, in order, away from its first and last tenth', () => {
+    for (const variant of [0, 1, 2]) {
+      const cuts = clipCuts(24_300, 3, variant);
+      assert.equal(cuts.length, 3);
+      let previousEnd = 0;
+      for (const cut of cuts) {
+        assert.equal(cut.clipDurationMs, REEL_DEFAULTS.clipCutMs);
+        assert.ok(cut.clipStartMs >= 24_300 * 0.1 - 1, `start ${cut.clipStartMs}`);
+        assert.ok(cut.clipStartMs + cut.clipDurationMs <= 24_300 * 0.9 + 1, `end ${cut.clipStartMs + cut.clipDurationMs}`);
+        assert.ok(cut.clipStartMs >= previousEnd, 'cuts overlap');
+        previousEnd = cut.clipStartMs + cut.clipDurationMs;
+      }
+    }
+  });
+
+  test('another variant takes other parts of the clip', () => {
+    assert.notDeepEqual(clipCuts(24_300, 3, 0), clipCuts(24_300, 3, 1));
+  });
+});
+
+describe('selectReelShots with videos', () => {
+  test('two long clips become several cuts, in time order', () => {
+    const shots = selectReelShots([video('b', 3, 18.1), video('a', 0, 24.3)]);
+    assert.deepEqual(shots.map((s) => s.item.id), ['a', 'a', 'a', 'b', 'b']);
+    assert.ok(shots.every((s) => s.kind === 'video'));
+    for (const shot of shots) {
+      assert.ok(shot.clipStartMs + shot.clipDurationMs <= shot.item.duration * 1000);
+    }
+    assert.ok(hasEnoughShots(shots));
+  });
+
+  test('two short clips are enough for a reel, used whole', () => {
+    const shots = selectReelShots([video('a', 0, 2.0), video('b', 0.1, 3.0)]);
+    assert.deepEqual(shots.map((s) => [s.item.id, s.clipStartMs, s.clipDurationMs]), [['a', 0, 2000], ['b', 0, 3000]]);
+    assert.ok(hasEnoughShots(shots));
+  });
+
+  test('one short clip, or a photo and a short clip, are not enough', () => {
+    assert.equal(hasEnoughShots(selectReelShots([video('a', 0, 3)])), false);
+    assert.equal(hasEnoughShots(selectReelShots([photo('p', 0), video('a', 5, 3)])), false);
+    assert.equal(hasEnoughShots(selectReelShots([photo('p', 0), photo('q', 5), photo('r', 10)])), true);
+  });
+
+  test('clips under a second are left out', () => {
+    const shots = selectReelShots([video('blip', 0, 0.6), photo('p', 1)]);
+    assert.deepEqual(shots.map((s) => s.item.id), ['p']);
+  });
+
+  test('a video never joins a photo burst', () => {
+    const t = (seconds) => seconds / 60;
+    const shots = selectReelShots([photo('p1', t(0)), video('v', t(1), 3), photo('p2', t(2))]);
+    assert.deepEqual(shots.map((s) => s.item.id), ['p1', 'v', 'p2']);
+  });
+
+  test('long clips give fewer cuts so the reel stays within the shot limit', () => {
+    const photos = Array.from({ length: 10 }, (_, i) => photo(`p${i}`, i * 30));
+    const shots = selectReelShots([...photos, video('v1', 100, 60), video('v2', 400, 60)]);
+    assert.equal(shots.length, REEL_DEFAULTS.maxPhotos);
+    assert.equal(shots.filter((s) => s.item.id === 'v1').length, 1);
+    assert.equal(shots.filter((s) => s.item.id === 'v2').length, 1);
+  });
+
+  test('with room, long clips keep all their cuts next to photos', () => {
+    const shots = selectReelShots([photo('p', 0), video('v', 30, 60), photo('q', 60)]);
+    assert.deepEqual(shots.map((s) => s.item.id), ['p', 'v', 'v', 'v', 'q']);
+  });
+});
+
+describe('buildReelPlan with clips', () => {
+  const clipShot = (id, clipStartMs, clipDurationMs) => ({
+    kind: 'video', uri: `file:///${id}.MOV`, width: 1080, height: 1920, clipStartMs, clipDurationMs,
+  });
+  const photoShot = { uri: 'file:///a.jpg', width: 1500, height: 2000 };
+
+  test('a clip plays its whole cut, and the crossfade comes out of its end', () => {
+    const plan = buildReelPlan([clipShot('a', 4000, 3000), photoShot, clipShot('b', 0, 2000)], { title: 'Salt Lake' });
+    const [first, second, third] = plan.slides;
+    assert.equal(first.kind, 'video');
+    assert.equal(first.clipStartMs, 4000);
+    assert.equal(first.durationMs, 3000);
+    assert.equal(second.startMs, 3000 - plan.transitionMs);
+    assert.equal(second.kind, 'photo');
+    assert.equal(third.durationMs, 2000);
+    assert.equal(third.startMs + third.durationMs, plan.durationMs);
+    assert.deepEqual(first.motion, { fromScale: 1, toScale: 1, fromX: 0.5, fromY: 0.5, toX: 0.5, toY: 0.5 });
+  });
+
+  test('a very short clip still stays on screen a moment', () => {
+    const plan = buildReelPlan([clipShot('a', 0, 1000), clipShot('b', 0, 3000)]);
+    assert.equal(plan.slides[1].startMs, REEL_DEFAULTS.minClipShownMs);
+  });
+
+  test('the title stays up past a short first clip but is gone before the outro', () => {
+    const plan = buildReelPlan([clipShot('a', 0, 2000), clipShot('b', 0, 3000)], { title: 'Burney' });
+    assert.ok(plan.title.endMs > plan.slides[1].startMs, 'title ends with the first clip');
+    assert.ok(plan.title.endMs <= plan.outro.startMs, 'title overlaps the outro');
+    assert.ok(plan.title.endMs - plan.title.startMs >= 2000, 'title too short to read');
   });
 });

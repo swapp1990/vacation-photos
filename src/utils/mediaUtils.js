@@ -40,13 +40,16 @@ export function formatDuration(seconds) {
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 // "12 photos", "12 photos · 3 videos", "2 videos".
+export function formatCounts(photos, videos) {
+  if (!videos) return plural(photos || 0, 'photo');
+  if (!photos) return plural(videos, 'video');
+  return `${plural(photos, 'photo')} · ${plural(videos, 'video')}`;
+}
+
 export function formatMediaCount(items) {
   const list = items || [];
   const videos = list.filter(isVideo).length;
-  const photos = list.length - videos;
-  if (videos === 0) return plural(photos, 'photo');
-  if (photos === 0) return plural(videos, 'video');
-  return `${plural(photos, 'photo')} · ${plural(videos, 'video')}`;
+  return formatCounts(list.length - videos, videos);
 }
 
 // Adds items whose id isn't in `existing` yet, keeping `existing` first.

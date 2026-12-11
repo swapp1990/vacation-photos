@@ -12,7 +12,7 @@ const {
   keepClusterIds,
 } = require('../mediaUtils.js');
 const { clusterPhotos } = require('../clusteringUtils.js');
-const { selectReelPhotos } = require('../reelPlan.js');
+const { selectReelShots } = require('../reelPlan.js');
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 5, 3, 15, 0, 0); // Jun 3, 2026
@@ -196,10 +196,10 @@ describe('keepClusterIds', () => {
   });
 });
 
-describe('reels stay photo-only', () => {
-  test('selectReelPhotos never picks a video', () => {
-    const items = [photo('a', 0), video('v1', 0), photo('b', 1), video('v2', 1)];
-    const picked = selectReelPhotos(items);
-    assert.deepEqual(picked.map((p) => p.id), ['a', 'b']);
+describe('reels use videos as clips', () => {
+  test('selectReelShots marks videos as clips and photos as photos', () => {
+    const items = [photo('a', 0), video('v1', 0.5), photo('b', 1), video('v2', 1.5)];
+    const shots = selectReelShots(items);
+    assert.deepEqual(shots.map((s) => [s.kind, s.item.id]), [['photo', 'a'], ['video', 'v1'], ['photo', 'b'], ['video', 'v2']]);
   });
 });

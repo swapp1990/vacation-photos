@@ -14,6 +14,7 @@ import {
   openReelInInstagram,
 } from '../services/reelService';
 import { track, Events } from '../utils/analytics';
+import { formatCounts } from '../utils/mediaUtils';
 
 const PHASE = {
   WORKING: 'working',
@@ -22,13 +23,34 @@ const PHASE = {
   UNAVAILABLE: 'unavailable',
 };
 
-function ReelPreview({ uri }) {
+// Plays muted, like a feed; a reel with clip sound gets a button to hear it.
+function ReelPreview({ uri, hasSound }) {
+  const [muted, setMuted] = useState(true);
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
     p.muted = true;
     p.play();
   });
-  return <VideoView player={player} style={styles.video} contentFit="cover" nativeControls={false} />;
+  const toggleSound = () => {
+    player.muted = !muted;
+    setMuted(!muted);
+  };
+  return (
+    <View>
+      <VideoView player={player} style={styles.video} contentFit="cover" nativeControls={false} />
+      {hasSound && (
+        <TouchableOpacity
+          style={styles.soundButton}
+          onPress={toggleSound}
+          accessibilityRole="button"
+          accessibilityLabel={muted ? 'Turn sound on' : 'Turn sound off'}
+          hitSlop={8}
+        >
+          <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={18} color="#fff" />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
 }
 
 function WorkingState({ progress }) {
@@ -36,7 +58,7 @@ function WorkingState({ progress }) {
   let detail = null;
   let fraction = null;
   if (progress?.phase === 'preparing') {
-    title = 'Getting photos ready';
+    title = 'Getting your shots ready';
     detail = `${progress.current} of ${progress.total}`;
     fraction = progress.total ? progress.current / progress.total : 0;
   } else if (progress?.phase === 'rendering') {
@@ -120,6 +142,8 @@ export default function ReelModal({ visible, onClose, cluster }) {
       setPhase(PHASE.READY);
       track(Events.REEL_CREATED, {
         photos: result.photoCount,
+        videos: result.videoCount,
+        sound: result.sound,
         duration_s: Math.round(result.durationMs / 1000),
         render_ms: result.renderMs,
         total_ms: Date.now() - startedAt,
@@ -187,10 +211,11 @@ export default function ReelModal({ visible, onClose, cluster }) {
   const renderReady = () => (
     <View style={styles.body}>
       <View style={styles.preview}>
-        <ReelPreview uri={reel.uri} />
+        <ReelPreview uri={reel.uri} hasSound={reel.sound === 'kept'} />
       </View>
       <Text style={styles.meta}>
-        {reel.photoCount} photos · {Math.round(reel.durationMs / 1000)}s · add music in Instagram
+        {formatCounts(reel.photoCount, reel.videoCount)} · {Math.round(reel.durationMs / 1000)}s ·{' '}
+        {reel.sound === 'kept' ? 'with clip sound' : 'add music in Instagram'}
       </Text>
       <View style={styles.actions}>
         <TouchableOpacity
