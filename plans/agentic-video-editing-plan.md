@@ -1,6 +1,6 @@
 # Agentic Video Editing for Trip Reels
 
-**Status: DRAFT** (December 11, 2026)
+**Status: APPROVED** (December 11, 2026)
 
 Builds on: [Instagram Reels MVP](instagram-reels-mvp.md) (`feature/instagram-reels-mvp`)
 
@@ -14,11 +14,11 @@ An AI editor watches a trip's videos and photos, picks the best moments, trims t
 
 The editor sees only small still frames sampled from each clip, plus basic facts: when and where it was shot, its length, how much it moves, and how loud it is. Full videos never leave the phone, and rendering stays on the phone as it does today. Users opt in once, after a plain notice. Anyone who says no gets the automatic reel, which now includes videos.
 
-**Decisions to confirm before building:**
+**Decisions (confirmed December 11, 2026):**
 
-1. **Where the AI runs.** Recommended: an AI model on our backend that looks at the frames, which gives the best edit quality. The alternative is fully on-device, using the phone's built-in model. That keeps the "nothing leaves your phone" promise, but the built-in model can't judge images well and only runs on newer iPhones.
-2. **Free vs. Pro.** Each AI edit costs money. Recommended: free users get a few AI reels to try it; Pro gets unlimited use within a fair-use limit.
-3. **Clip sound.** Recommended: keep each clip's own sound with short fades between shots. Instagram still lets the user add music and lower the original sound there.
+1. **Where the AI runs: on our backend.** An AI model there looks at the frames, which gives the best edit quality. We decided against running fully on-device with the phone's built-in model: it would keep the "nothing leaves your phone" promise, but that model can't judge images well and only runs on newer iPhones.
+2. **Free vs. Pro: a few free AI reels, then Pro.** Each AI edit costs money. Free users get a few AI reels to try it; Pro gets unlimited use within a fair-use limit. The exact numbers are set on the server.
+3. **Clip sound: kept.** Each clip keeps its own sound, with short fades between shots. Instagram still lets the user add music and lower the original sound there.
 
 ## 3. Comparison Table
 
