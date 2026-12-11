@@ -11,6 +11,14 @@ import { getDistanceKm, KM_FROM_HOME } from './clusteringUtils.js';
 // Bump when the cache must be rebuilt or extended. 2: trips include videos.
 export const MEDIA_VERSION = 2;
 
+// The mediaVersion a photo load should save. A full scan reads photos and
+// videos, so its cache is current. A refresh or load-more only adds to the
+// saved trips, so it keeps the stored version: an older cache then still gets
+// its one-time video step.
+export function mediaVersionToSave(mode, storedVersion) {
+  return mode === 'initial' ? MEDIA_VERSION : storedVersion;
+}
+
 // A matched trip keeps its old place name only if it is still about where it was.
 const SAME_PLACE_KM = 25;
 

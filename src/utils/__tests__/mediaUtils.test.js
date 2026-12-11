@@ -1,6 +1,8 @@
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  MEDIA_VERSION,
+  mediaVersionToSave,
   isVideo,
   photosOnly,
   formatDuration,
@@ -36,6 +38,20 @@ describe('isVideo / photosOnly', () => {
     const items = [photo('a', 0), video('v', 0), { id: 'b' }, photo('c', 1)];
     assert.deepEqual(photosOnly(items).map((p) => p.id), ['a', 'b', 'c']);
     assert.deepEqual(photosOnly(undefined), []);
+  });
+});
+
+describe('mediaVersionToSave', () => {
+  test('a full scan marks the cache current', () => {
+    assert.equal(mediaVersionToSave('initial', undefined), MEDIA_VERSION);
+  });
+  test('a refresh or load-more on an older cache keeps it older, so videos still get added', () => {
+    assert.equal(mediaVersionToSave('refresh', undefined), undefined);
+    assert.equal(mediaVersionToSave('loadMore', 1), 1);
+    assert.notEqual(mediaVersionToSave('refresh', undefined), MEDIA_VERSION);
+  });
+  test('a refresh on a current cache keeps it current', () => {
+    assert.equal(mediaVersionToSave('refresh', MEDIA_VERSION), MEDIA_VERSION);
   });
 });
 

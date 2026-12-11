@@ -24,6 +24,7 @@ import {
 import { trackPermissionResult } from '../utils/analytics';
 import {
   MEDIA_VERSION,
+  mediaVersionToSave,
   mergeMedia,
   toTripItem,
   keepClusterIds,
@@ -57,6 +58,14 @@ export function usePhotoLoading() {
   const [showLocationSelection, setShowLocationSelection] = useState(false);
 
   const lastRefreshRef = useRef(0);
+  // The one-time video step and a refresh or load-more each save the whole
+  // trip list, so if they overlap the later save drops what the other added.
+  // Refreshes and load-mores are skipped while the video step runs, and the
+  // video step waits for any that are already running.
+  const videoStepRef = useRef(false);
+  const photoTasksRef = useRef(new Set());
+  // The cache's mediaVersion as last saved (see mediaVersionToSave)
+  const storedMediaVersionRef = useRef(undefined);
 
   // Check if onboarding is complete
   const checkOnboarding = useCallback(async () => {
@@ -127,10 +136,22 @@ export function usePhotoLoading() {
   // trip ids (and so edited trip names). Older videos arrive with "load more",
   // like older photos. On failure the cache is left as it was, so the next
   // launch tries again.
-  const addVideosToTrips = useCallback(async (cached, cachedClusters, home) => {
+  const addVideosToTrips = useCallback(async (home) => {
+    videoStepRef.current = true;
     setRefreshing(true);
     try {
+      // Work from what a refresh or load-more that already started saves
+      while (photoTasksRef.current.size > 0) {
+        await Promise.all([...photoTasksRef.current]);
+      }
+      const cached = await loadCache();
+      if (!cached || !cached.photos || !cached.clusters || cached.mediaVersion === MEDIA_VERSION) {
+        return;
+      }
       const cachedPhotos = cached.photos;
+      const photosById = {};
+      cachedPhotos.forEach(p => { photosById[p.id] = p; });
+      const cachedClusters = rebuildClusters(cached.clusters, photosById);
       const oldest = cachedPhotos.length > 0
         ? Math.min(...cachedPhotos.map(p => p.creationTime))
         : null;
@@ -165,7 +186,6 @@ export function usePhotoLoading() {
         await geocodeClustersInParallel(clustered);
         setPhotos(allPhotos);
         setClusters(clustered);
-        setNewestPhotoTime(Math.max(...allPhotos.map(p => p.creationTime)));
       }
       console.log(`Added ${allPhotos.length - cachedPhotos.length} trip videos (of ${videoAssets.length} found)`);
 
@@ -173,14 +193,18 @@ export function usePhotoLoading() {
         photos: allPhotos.map(extractPhotoMetadata),
         clusters: clustered.map(extractClusterMetadata),
         homeLocation: home,
-        newestPhotoTime: allPhotos.length > 0 ? Math.max(...allPhotos.map(p => p.creationTime)) : cached.newestPhotoTime,
+        // Not the newest video's time: a refresh only looks past this time, so
+        // moving it to a new video would skip photos taken before that video
+        newestPhotoTime: cached.newestPhotoTime,
         endCursor: cached.endCursor,
         hasMore: cached.hasMore !== false,
         mediaVersion: MEDIA_VERSION,
       });
+      storedMediaVersionRef.current = MEDIA_VERSION;
     } catch (err) {
       console.error('Error adding videos to trips:', err);
     } finally {
+      videoStepRef.current = false;
       setRefreshing(false);
     }
   }, []);
@@ -196,14 +220,14 @@ export function usePhotoLoading() {
 
     // Then, try to load cached data
     const cached = await loadCache();
-    let rebuiltClusters = null;
+    storedMediaVersionRef.current = cached ? cached.mediaVersion : undefined;
     if (cached && cached.photos && cached.clusters) {
       console.log('Loaded from cache:', cached.photos.length, 'photos');
       // Build photos lookup
       const photosById = {};
       cached.photos.forEach(p => { photosById[p.id] = p; });
       // Rebuild clusters with full photo objects
-      rebuiltClusters = rebuildClusters(cached.clusters, photosById);
+      const rebuiltClusters = rebuildClusters(cached.clusters, photosById);
       setPhotos(cached.photos);
       setClusters(rebuiltClusters);
       setHomeLocation(cached.homeLocation);
@@ -218,10 +242,10 @@ export function usePhotoLoading() {
     if (result && result.hasPermission && result.home && !cached) {
       // Only do full load if no cache exists
       loadPhotos('initial', result.home);
-    } else if (result && result.hasPermission && result.home && rebuiltClusters
+    } else if (result && result.hasPermission && result.home && cached.clusters
       && cached.mediaVersion !== MEDIA_VERSION) {
       // Cache made before trips had videos
-      addVideosToTrips(cached, rebuiltClusters, result.home);
+      addVideosToTrips(result.home);
     }
   }, [checkOnboarding, requestPermissions, addVideosToTrips]);
 
@@ -229,6 +253,13 @@ export function usePhotoLoading() {
   const loadPhotos = useCallback(async (mode = 'initial', home = homeLocation) => {
     console.log('loadPhotos called with mode:', mode);
     if (!home) return;
+    if (mode !== 'initial' && videoStepRef.current) {
+      console.log(`Skipping ${mode} while trip videos are added`);
+      return;
+    }
+    let finishTask;
+    const task = new Promise(resolve => { finishTask = resolve; });
+    photoTasksRef.current.add(task);
 
     const isLoadMore = mode === 'loadMore';
     const isRefresh = mode === 'refresh';
@@ -433,9 +464,10 @@ export function usePhotoLoading() {
         newestPhotoTime: Math.max(...allPhotos.map(p => p.creationTime)),
         endCursor: newCursor,
         hasMore: hasNextPage,
-        mediaVersion: MEDIA_VERSION,
+        mediaVersion: mediaVersionToSave(mode, storedMediaVersionRef.current),
       };
       await saveCache(cacheData);
+      storedMediaVersionRef.current = cacheData.mediaVersion;
       console.log('Saved to cache:', allPhotos.length, 'photos');
 
       if (isLoadMore) {
@@ -459,6 +491,9 @@ export function usePhotoLoading() {
       } else {
         setLoading(false);
       }
+    } finally {
+      photoTasksRef.current.delete(task);
+      finishTask();
     }
   }, [homeLocation, endCursor, newestPhotoTime, photos, clusters]);
 
