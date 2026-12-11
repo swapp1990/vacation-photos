@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import * as Contacts from 'expo-contacts';
 import * as MediaLibrary from 'expo-media-library';
+import { photosOnly } from '../utils/mediaUtils';
 import { StyleSheet } from 'react-native';
 import { colors, spacing, typography, borderRadius } from '../styles/theme';
 import { shareVacationCluster, MAX_PHOTOS, getUserDisplayName, setUserDisplayName, getUploadedVacations, getClusterKey } from '../services/photoUploadService';
@@ -55,7 +56,8 @@ export default function ShareModal({ visible, onClose, cluster, onShareComplete 
 
   // Derived values
   const locationName = cluster?.locationName || 'Vacation Photos';
-  const photoCount = cluster?.photos?.length || 0;
+  // Shared trips hold photos only; videos stay on the phone
+  const photoCount = photosOnly(cluster?.photos).length;
   const photosToShare = Math.min(photoCount, MAX_PHOTOS);
 
   const formatDateRange = (start, end) => {
@@ -136,7 +138,7 @@ export default function ShareModal({ visible, onClose, cluster, onShareComplete 
         success: true,
         shareId: entry.shareId,
         shareLink: generateShareLink(entry.shareId, cluster.locationName),
-        photosUploaded: entry.uploadedCount || Math.min(cluster.photos?.length || 0, MAX_PHOTOS),
+        photosUploaded: entry.uploadedCount || Math.min(photosOnly(cluster.photos).length, MAX_PHOTOS),
         alreadyUploaded: true,
       });
       return true;
@@ -169,7 +171,7 @@ export default function ShareModal({ visible, onClose, cluster, onShareComplete 
   const loadPreviewPhotos = async () => {
     if (!cluster?.photos?.length) return;
 
-    const previewPhotos = cluster.photos.slice(0, 8); // Show first 8 photos
+    const previewPhotos = photosOnly(cluster.photos).slice(0, 8); // Show first 8 photos
     const uris = [];
 
     for (const photo of previewPhotos) {
@@ -236,6 +238,14 @@ export default function ShareModal({ visible, onClose, cluster, onShareComplete 
   };
 
   const handleStartUpload = async () => {
+    if (photoCount === 0) {
+      Alert.alert(
+        'No photos to share',
+        'Sharing a trip sends its photos, and this trip has only videos. Sharing videos is coming later.'
+      );
+      return;
+    }
+
     // Check CloudKit availability first
     const availability = await checkCloudKitAvailability();
     if (!availability.available) {

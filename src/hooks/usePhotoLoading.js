@@ -22,6 +22,12 @@ import {
   KM_FROM_HOME,
 } from '../utils/clusteringUtils';
 import { trackPermissionResult } from '../utils/analytics';
+import {
+  MEDIA_VERSION,
+  mergeMedia,
+  toTripItem,
+  keepClusterIds,
+} from '../utils/mediaUtils';
 
 const ONBOARDING_KEY = 'onboarding_complete';
 const REFRESH_DEBOUNCE_MS = 30000; // 30 seconds minimum between auto-refreshes
@@ -116,6 +122,69 @@ export function usePhotoLoading() {
     };
   }, [homeLocation]);
 
+  // One-time step for a cache made before trips had videos: find the videos
+  // from the stretch of time the cache covers and add them to trips, keeping
+  // trip ids (and so edited trip names). Older videos arrive with "load more",
+  // like older photos. On failure the cache is left as it was, so the next
+  // launch tries again.
+  const addVideosToTrips = useCallback(async (cached, cachedClusters, home) => {
+    setRefreshing(true);
+    try {
+      const cachedPhotos = cached.photos;
+      const oldest = cachedPhotos.length > 0
+        ? Math.min(...cachedPhotos.map(p => p.creationTime))
+        : null;
+
+      const videoAssets = [];
+      let after = null;
+      for (let page = 0; page < 20; page++) {
+        const query = { mediaType: 'video', first: 100, sortBy: ['creationTime'] };
+        if (oldest != null) query.createdAfter = oldest - 1;
+        if (after) query.after = after;
+        const result = await MediaLibrary.getAssetsAsync(query);
+        videoAssets.push(...result.assets);
+        if (!result.hasNextPage) break;
+        after = result.endCursor;
+      }
+
+      const videos = [];
+      const BATCH_SIZE = 15;
+      for (let i = 0; i < videoAssets.length; i += BATCH_SIZE) {
+        const results = await Promise.all(videoAssets.slice(i, i + BATCH_SIZE).map(processAsset));
+        for (const result of results) {
+          if (!result) continue;
+          const item = toTripItem(result.asset, result.info, home);
+          if (item) videos.push(item);
+        }
+      }
+
+      const allPhotos = mergeMedia(cachedPhotos, videos);
+      let clustered = cachedClusters;
+      if (allPhotos.length > cachedPhotos.length) {
+        clustered = keepClusterIds(clusterPhotos(allPhotos), cachedClusters);
+        await geocodeClustersInParallel(clustered);
+        setPhotos(allPhotos);
+        setClusters(clustered);
+        setNewestPhotoTime(Math.max(...allPhotos.map(p => p.creationTime)));
+      }
+      console.log(`Added ${allPhotos.length - cachedPhotos.length} trip videos (of ${videoAssets.length} found)`);
+
+      await saveCache({
+        photos: allPhotos.map(extractPhotoMetadata),
+        clusters: clustered.map(extractClusterMetadata),
+        homeLocation: home,
+        newestPhotoTime: allPhotos.length > 0 ? Math.max(...allPhotos.map(p => p.creationTime)) : cached.newestPhotoTime,
+        endCursor: cached.endCursor,
+        hasMore: cached.hasMore !== false,
+        mediaVersion: MEDIA_VERSION,
+      });
+    } catch (err) {
+      console.error('Error adding videos to trips:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
   // Initialize the app
   const initializeApp = useCallback(async (selectedHome = null) => {
     // First, check if onboarding is complete
@@ -127,13 +196,14 @@ export function usePhotoLoading() {
 
     // Then, try to load cached data
     const cached = await loadCache();
+    let rebuiltClusters = null;
     if (cached && cached.photos && cached.clusters) {
       console.log('Loaded from cache:', cached.photos.length, 'photos');
       // Build photos lookup
       const photosById = {};
       cached.photos.forEach(p => { photosById[p.id] = p; });
       // Rebuild clusters with full photo objects
-      const rebuiltClusters = rebuildClusters(cached.clusters, photosById);
+      rebuiltClusters = rebuildClusters(cached.clusters, photosById);
       setPhotos(cached.photos);
       setClusters(rebuiltClusters);
       setHomeLocation(cached.homeLocation);
@@ -148,8 +218,12 @@ export function usePhotoLoading() {
     if (result && result.hasPermission && result.home && !cached) {
       // Only do full load if no cache exists
       loadPhotos('initial', result.home);
+    } else if (result && result.hasPermission && result.home && rebuiltClusters
+      && cached.mediaVersion !== MEDIA_VERSION) {
+      // Cache made before trips had videos
+      addVideosToTrips(cached, rebuiltClusters, result.home);
     }
-  }, [checkOnboarding, requestPermissions]);
+  }, [checkOnboarding, requestPermissions, addVideosToTrips]);
 
   // Main photo loading function
   const loadPhotos = useCallback(async (mode = 'initial', home = homeLocation) => {
@@ -174,7 +248,7 @@ export function usePhotoLoading() {
 
     try {
       const queryOptions = {
-        mediaType: 'photo',
+        mediaType: ['photo', 'video'],
         first: isRefresh ? 500 : 300,
         sortBy: ['creationTime'],
       };
@@ -296,9 +370,9 @@ export function usePhotoLoading() {
       // Merge photos based on mode
       let allPhotos;
       if (isRefresh) {
-        allPhotos = [...vacationPhotos, ...photos];
+        allPhotos = mergeMedia(vacationPhotos, photos);
       } else if (isLoadMore) {
-        allPhotos = [...photos, ...vacationPhotos];
+        allPhotos = mergeMedia(photos, vacationPhotos);
       } else {
         allPhotos = vacationPhotos;
       }
@@ -311,7 +385,10 @@ export function usePhotoLoading() {
       }
 
       setLoadingProgress('Clustering vacations...');
-      const clustered = clusterPhotos(allPhotos);
+      // Adding media can shift trip ids; keep the ones trips already had
+      const clustered = (isRefresh || isLoadMore) && clusters.length > 0
+        ? keepClusterIds(clusterPhotos(allPhotos), clusters)
+        : clusterPhotos(allPhotos);
 
       // Preserve locationName from existing clusters to avoid re-geocoding
       if (isLoadMore && clusters.length > 0) {
@@ -356,6 +433,7 @@ export function usePhotoLoading() {
         newestPhotoTime: Math.max(...allPhotos.map(p => p.creationTime)),
         endCursor: newCursor,
         hasMore: hasNextPage,
+        mediaVersion: MEDIA_VERSION,
       };
       await saveCache(cacheData);
       console.log('Saved to cache:', allPhotos.length, 'photos');

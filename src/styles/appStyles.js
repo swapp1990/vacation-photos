@@ -429,6 +429,23 @@ export default StyleSheet.create({
     flex: 1,
     width: '100%',
   },
+  // Spinner, play mark or error over a video's poster in the viewer
+  viewerVideoStatus: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    pointerEvents: 'none',
+  },
+  viewerVideoStatusText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
 
   // Photo Viewer Overlay
   viewerOverlay: {

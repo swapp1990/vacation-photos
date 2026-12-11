@@ -8,6 +8,8 @@
  * (0 = left/top edge, 1 = right/bottom edge, 0.5 = centered).
  */
 
+import { isVideo } from './mediaUtils.js';
+
 export const REEL_DEFAULTS = {
   width: 1080,
   height: 1920,
@@ -43,7 +45,7 @@ function pickOne(photos, variant = 0) {
 
 /**
  * Choose the photos for a trip's reel, in time order.
- * Drops screenshots, keeps one photo per burst, then spreads the picks evenly
+ * Drops videos and screenshots, keeps one photo per burst, then spreads the picks evenly
  * over the trip. Favorites win within a burst and within each stretch.
  * A different `variant` (0, 1, 2...) picks different photos where it can.
  */
@@ -53,7 +55,8 @@ export function selectReelPhotos(photos, options = {}) {
   const variant = options.variant ?? 0;
 
   const usable = (photos || [])
-    .filter((p) => p && p.id && !isScreenshot(p) && Number.isFinite(p.creationTime))
+    // The renderer draws still images only, so trip videos stay out for now.
+    .filter((p) => p && p.id && !isVideo(p) && !isScreenshot(p) && Number.isFinite(p.creationTime))
     .sort((a, b) => a.creationTime - b.creationTime);
 
   const bursts = [];

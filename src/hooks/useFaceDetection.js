@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import * as MediaLibrary from 'expo-media-library';
+import { photosOnly } from '../utils/mediaUtils';
 
 // FaceDetector requires development build - not available in Expo Go
 let FaceDetector = null;
@@ -32,8 +33,9 @@ export function useFaceDetection(clusters, loading) {
 
     setFaceDetectionRunning(true);
 
-    // Get a test photo to verify FaceDetector actually works
-    const testCluster = clusters.find(c => c.photos.length > 0);
+    // Get a test photo to verify FaceDetector actually works. Photos only: it
+    // can't read a video file, and that failure would turn detection off.
+    const testCluster = clusters.find(c => photosOnly(c.photos).length > 0);
     if (!testCluster) {
       setFaceDetectionRunning(false);
       return;
@@ -41,7 +43,7 @@ export function useFaceDetection(clusters, loading) {
 
     // Test with first photo to see if native module works
     try {
-      const testInfo = await MediaLibrary.getAssetInfoAsync(testCluster.photos[0].id);
+      const testInfo = await MediaLibrary.getAssetInfoAsync(photosOnly(testCluster.photos)[0].id);
       const testUri = testInfo.localUri || testInfo.uri;
       if (testUri) {
         await FaceDetector.detectFacesAsync(testUri, {
@@ -65,7 +67,7 @@ export function useFaceDetection(clusters, loading) {
     // Process photos from each cluster to find ones with faces
     for (const cluster of clusters) {
       // Only check first 10 photos per cluster for performance
-      const photosToCheck = cluster.photos.slice(0, 10);
+      const photosToCheck = photosOnly(cluster.photos).slice(0, 10);
 
       for (const photo of photosToCheck) {
         if (facesMap[photo.id] !== undefined) continue; // Already checked

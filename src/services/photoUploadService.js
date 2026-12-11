@@ -2,6 +2,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { uploadSharedVacation, uploadPhoto, generateShareLink } from './cloudKitService';
+import { photosOnly } from '../utils/mediaUtils';
 
 const USER_NAME_KEY = 'user_display_name';
 const UPLOADED_VACATIONS_KEY = 'uploaded_vacations';
@@ -123,7 +124,8 @@ export async function setUserDisplayName(name) {
 function getClusterKey(cluster) {
   const startStr = cluster.startDate?.toISOString().split('T')[0] || '';
   const endStr = cluster.endDate?.toISOString().split('T')[0] || '';
-  const photoCount = cluster.photos?.length || 0;
+  // Photos only, so a shared trip keeps its key when its videos join it
+  const photoCount = photosOnly(cluster.photos).length;
   const location = (cluster.locationName || 'unknown').replace(/[^a-zA-Z0-9]/g, '_');
   return `${location}_${startStr}_${endStr}_${photoCount}`;
 }
@@ -163,7 +165,7 @@ async function saveUploadedVacation(clusterKey, shareId, uploadedCount, totalPho
 
 // Main function to share a vacation cluster
 export async function shareVacationCluster(cluster, onProgress) {
-  const totalPhotos = cluster.photos?.length || 0;
+  const totalPhotos = photosOnly(cluster.photos).length;
   const clusterKey = getClusterKey(cluster);
 
   // Check if this vacation was already uploaded
@@ -184,8 +186,8 @@ export async function shareVacationCluster(cluster, onProgress) {
   // Generate new share ID for first-time upload
   const shareId = generateUUID();
 
-  // Limit photos
-  const photosToShare = cluster.photos.slice(0, MAX_PHOTOS);
+  // Limit photos. Shared trips hold photos only; videos stay on the phone.
+  const photosToShare = photosOnly(cluster.photos).slice(0, MAX_PHOTOS);
 
   // Get user's display name
   const sharedBy = await getUserDisplayName();

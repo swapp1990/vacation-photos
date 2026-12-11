@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, FlatList } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
 import { ClusterCard } from './ClusterCard';
+import { formatMediaCount } from '../utils/mediaUtils';
 import styles from '../styles/appStyles';
 
 export default function YearDetailView({
@@ -15,7 +16,7 @@ export default function YearDetailView({
   const yearClusters = clusters.filter(c =>
     c.id !== 'cluster-unknown' && c.endDate.getFullYear() === year
   );
-  const totalPhotos = yearClusters.reduce((sum, c) => sum + c.photos.length, 0);
+  const totalMedia = formatMediaCount(yearClusters.flatMap(c => c.photos));
 
   return (
     <SafeAreaProvider>
@@ -30,7 +31,7 @@ export default function YearDetailView({
             <Text style={styles.tripTagline}>MEMORIES FROM</Text>
             <Text style={styles.tripTitle}>{year}</Text>
             <Text style={styles.tripMeta}>
-              {yearClusters.length} trips · {totalPhotos} photos
+              {yearClusters.length} trips · {totalMedia}
             </Text>
           </View>
         </View>

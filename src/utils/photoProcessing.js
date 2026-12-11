@@ -14,15 +14,21 @@ const withTimeout = (promise, ms) => {
   ]);
 };
 
-// Process a single photo asset - fetch info and cache URI
+// Process a single photo or video asset - fetch info and cache URI
 export const processAsset = async (asset) => {
   try {
+    // Videos: read only the place and date. Downloading an iCloud-only video
+    // here would hit the timeout and drop it from its trip; it is fetched
+    // when played instead. Its file is no image, so it gets no URI here.
+    const isVideoAsset = asset.mediaType === 'video';
     // 5 second timeout per photo to avoid iCloud photos blocking everything
     const info = await withTimeout(
-      MediaLibrary.getAssetInfoAsync(asset.id),
+      isVideoAsset
+        ? MediaLibrary.getAssetInfoAsync(asset.id, { shouldDownloadFromNetwork: false })
+        : MediaLibrary.getAssetInfoAsync(asset.id),
       5000
     );
-    const photoUri = info.localUri || info.uri;
+    const photoUri = isVideoAsset ? null : info.localUri || info.uri;
 
     if (photoUri) {
       uriCache.set(asset.id, photoUri);

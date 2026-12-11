@@ -38,6 +38,10 @@ import SharedVacationViewer from './src/components/SharedVacationViewer';
 import SharedVacationsCard from './src/components/SharedVacationsCard';
 import SharedVacationsList from './src/components/SharedVacationsList';
 import ReelModal from './src/components/ReelModal';
+import VideoThumbnail from './src/components/VideoThumbnail';
+import { Image as LibraryImage } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { isVideo, formatMediaCount } from './src/utils/mediaUtils';
 
 import styles, { imageSize } from './src/styles/appStyles';
 import { colors } from './src/styles/theme';
@@ -85,7 +89,18 @@ const MOCK_APP_CLIP_CONTEXT = {
 
 const { width } = Dimensions.get('window');
 
-const PhotoThumbnail = memo(({ photo, onPress, size = imageSize }) => {
+// Trip grid tile: a photo, or a video's poster frame with its length
+const PhotoThumbnail = memo(({ photo, onPress, size = imageSize }) => (
+  isVideo(photo) ? (
+    <TouchableOpacity onPress={() => onPress(null)}>
+      <VideoThumbnail video={photo} style={[styles.thumbnail, { width: size, height: size }]} />
+    </TouchableOpacity>
+  ) : (
+    <StillThumbnail photo={photo} onPress={onPress} size={size} />
+  )
+));
+
+const StillThumbnail = memo(({ photo, onPress, size = imageSize }) => {
   const [uri, setUri] = useState(() => uriCache.get(photo.id) || null);
   const [loadError, setLoadError] = useState(false);
 
@@ -134,6 +149,63 @@ const PhotoThumbnail = memo(({ photo, onPress, size = imageSize }) => {
     </TouchableOpacity>
   );
 });
+
+// Fullscreen trip video for the swipeable viewer. Only the page in view
+// loads and plays; an iCloud-only video downloads first.
+const FullscreenVideo = memo(({ video, isActive }) => {
+  const [uri, setUri] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!isActive || uri) return;
+    let mounted = true;
+    setFailed(false);
+    // Downloads the video from iCloud when it isn't on the phone
+    MediaLibrary.getAssetInfoAsync(video.id)
+      .then((info) => {
+        if (!mounted) return;
+        if (info.localUri) setUri(info.localUri);
+        else setFailed(true);
+      })
+      .catch(() => { if (mounted) setFailed(true); });
+    return () => { mounted = false; };
+  }, [isActive, uri, video.id]);
+
+  return (
+    <View style={{ width, height: '100%', justifyContent: 'center', alignItems: 'center' }}>
+      {uri ? (
+        <VideoPage uri={uri} isActive={isActive} />
+      ) : (
+        <>
+          <LibraryImage
+            source={{ uri: `ph://${video.id}` }}
+            style={styles.fullImage}
+            contentFit="contain"
+          />
+          <View style={styles.viewerVideoStatus}>
+            {failed ? (
+              <Text style={styles.viewerVideoStatusText}>Couldn't load this video</Text>
+            ) : isActive ? (
+              <ActivityIndicator size="large" color="#fff" />
+            ) : (
+              <Ionicons name="play-circle" size={64} color="rgba(255,255,255,0.85)" />
+            )}
+          </View>
+        </>
+      )}
+    </View>
+  );
+});
+
+// Plays while its page is in view, pauses when swiped away
+function VideoPage({ uri, isActive }) {
+  const player = useVideoPlayer(uri);
+  useEffect(() => {
+    if (isActive) player.play();
+    else player.pause();
+  }, [isActive, player]);
+  return <VideoView player={player} style={styles.fullImage} contentFit="contain" nativeControls />;
+}
 
 // Fullscreen photo component for the swipeable viewer
 const FullscreenPhoto = memo(({ photo }) => {
@@ -929,9 +1001,12 @@ export default function App() {
               setViewerIndex(newIndex);
             }}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => (
-              <FullscreenPhoto photo={item} />
+            renderItem={({ item, index }) => (
+              isVideo(item)
+                ? <FullscreenVideo video={item} isActive={index === viewerIndex} />
+                : <FullscreenPhoto photo={item} />
             )}
+            extraData={viewerIndex}
           />
           <SafeAreaView style={styles.viewerOverlay} edges={['top']} pointerEvents="box-none">
             <View style={styles.viewerTopBar}>
@@ -1045,7 +1120,7 @@ export default function App() {
                 <Text style={styles.tripTitle}>{locationCity}</Text>
                 <Text style={styles.tripMeta}>
                   {formatDateRange(selectedCluster.startDate, selectedCluster.endDate)}
-                  {' · '}{selectedCluster.photos.length} photos
+                  {' · '}{formatMediaCount(selectedCluster.photos)}
                   {selectedCluster.days > 1 ? ` · ${selectedCluster.days} days` : ''}
                 </Text>
                 <View style={styles.tripActionButtons}>
@@ -1351,7 +1426,7 @@ export default function App() {
           <View style={styles.headerLeft}>
             <Text style={styles.headerTitle}>Vacation Photos</Text>
             <Text style={styles.headerSubtitle}>
-              {clusters.length} trips · {photos.length} photos
+              {clusters.length} trips · {formatMediaCount(photos)}
             </Text>
           </View>
           <View style={styles.headerRight}>

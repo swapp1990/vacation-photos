@@ -5,7 +5,8 @@ const CACHE_KEY = 'vacation_photos_cache';
 /**
  * Cache structure:
  * {
- *   photos: [{ id, creationTime, location, distanceFromHome }],
+ *   photos: [{ id, creationTime, location, distanceFromHome, mediaType?, duration? }],
+ *   mediaVersion: number,        // MEDIA_VERSION when written; below 2 = no videos yet
  *   clusters: [{ id, photoIds, startDate, endDate, location, locationName, isVacation, days }],
  *   homeLocation: { latitude, longitude },
  *   newestPhotoTime: timestamp,  // for incremental refresh
@@ -69,6 +70,8 @@ export function extractPhotoMetadata(photo) {
     creationTime: photo.creationTime,
     location: photo.location,
     distanceFromHome: photo.distanceFromHome,
+    // Photos leave these out to keep the cache small; no mediaType means photo
+    ...(photo.mediaType === 'video' ? { mediaType: 'video', duration: photo.duration } : {}),
     // We don't cache localUri - it's fetched fresh each time
   };
 }

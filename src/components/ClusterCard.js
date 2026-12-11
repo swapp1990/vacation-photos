@@ -5,6 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 import styles from '../styles/appStyles';
 import { colors } from '../styles/theme';
 import { uriCache } from '../utils/photoProcessing';
+import { isVideo, formatMediaCount } from '../utils/mediaUtils';
+import VideoThumbnail from './VideoThumbnail';
 import ShareModal from './ShareModal';
 
 // Format date range for display
@@ -29,8 +31,19 @@ function getDistanceEmoji(miles) {
   return '🚀';
 }
 
-// Collage photo component with lazy loading
-export const CollagePhoto = memo(({ photo, style, imageStyle }) => {
+// Collage tile: a photo, or a video's poster frame with a play mark
+export const CollagePhoto = memo(({ photo, style, imageStyle }) => (
+  isVideo(photo) ? (
+    <View style={style}>
+      <VideoThumbnail video={photo} style={imageStyle} compact />
+    </View>
+  ) : (
+    <CollageStill photo={photo} style={style} imageStyle={imageStyle} />
+  )
+));
+
+// Collage photo with lazy loading
+const CollageStill = memo(({ photo, style, imageStyle }) => {
   const [uri, setUri] = useState(() => photo ? uriCache.get(photo.id) || null : null);
   const [loadError, setLoadError] = useState(false);
 
@@ -207,7 +220,7 @@ export function ClusterCard({ cluster, onViewAll, photosWithFaces = {}, uploadSt
             </TouchableOpacity>
           </View>
           <View style={styles.clusterMeta}>
-            <Text style={styles.clusterMetaText}>{cluster.photos.length} photos</Text>
+            <Text style={styles.clusterMetaText}>{formatMediaCount(cluster.photos)}</Text>
             <Text style={styles.clusterMetaDot}>·</Text>
             <Text style={styles.clusterMetaText}>{dateRange}</Text>
             {cluster.days > 1 && (
@@ -235,6 +248,7 @@ export function YearCard({ year, clusters, onPress }) {
   // Get unique locations (max 3) for display
   const locations = [...new Set(clusters.map(c => c.locationName?.split(',')[0]).filter(Boolean))].slice(0, 3);
   const totalPhotos = clusters.reduce((sum, c) => sum + c.photos.length, 0);
+  const totalMedia = formatMediaCount(clusters.flatMap(c => c.photos));
 
   // Gather unique photos from clusters for the collage (first 4, one per cluster if possible)
   const allPhotos = [];
@@ -268,7 +282,7 @@ export function YearCard({ year, clusters, onPress }) {
         <View style={[styles.clusterMeta, { marginTop: 2 }]}>
           <Text style={styles.clusterMetaText}>{clusters.length} trips</Text>
           <Text style={styles.clusterMetaDot}>·</Text>
-          <Text style={styles.clusterMetaText}>{totalPhotos} photos</Text>
+          <Text style={styles.clusterMetaText}>{totalMedia}</Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -288,7 +302,7 @@ export function CollapsedClusterCard({ cluster, onViewAll }) {
         <View style={styles.collapsedCardInfo}>
           <Text style={styles.collapsedCardTitle}>Unknown Location</Text>
           <Text style={styles.collapsedCardMeta}>
-            {cluster.photos.length} photos · Tap to add location
+            {formatMediaCount(cluster.photos)} · Tap to add location
           </Text>
         </View>
         <Text style={styles.collapsedCardArrow}>›</Text>
